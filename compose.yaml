@@ -1,0 +1,57 @@
+name: cloudforge
+
+services:
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+
+    image: cloudforge-backend:local
+
+    restart: unless-stopped
+
+    environment:
+      NODE_ENV: production
+      PORT: "5000"
+      FRONTEND_URL: http://localhost:8081
+
+    expose:
+      - "5000"
+
+    networks:
+      - cloudforge-network
+
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5000/api/health').then(async r => { if (!r.ok || (await r.json()).status !== 'healthy') process.exit(1); }).catch(() => process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+
+    image: cloudforge-frontend:local
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8081:80"
+
+    depends_on:
+      backend:
+        condition: service_healthy
+
+    networks:
+      - cloudforge-network
+
+networks:
+  cloudforge-network:
+    driver: bridge
