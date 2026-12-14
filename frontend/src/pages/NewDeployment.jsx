@@ -1,5 +1,4 @@
 import { useState } from "react";
-
 import {
     useNavigate,
     useOutletContext
@@ -9,7 +8,7 @@ import {
     Monitor,
     Cloud,
     ArrowRight,
-    Save
+    Rocket
 } from "lucide-react";
 
 const initialConfiguration = {
@@ -18,21 +17,19 @@ const initialConfiguration = {
     branch: "main",
     environment: "private",
     hypervisor: "wsl2",
-    pipeline: "test-build-deploy",
-    port: 3000
+    pipeline: "build-deploy",
+    buildContext: ".",
+    port: 80
 };
 
 export default function NewDeployment() {
-    const { draft, saveDraft } = useOutletContext();
-
+    const { createDeployment } = useOutletContext();
     const navigate = useNavigate();
 
-    const [configuration, setConfiguration] = useState({
-        ...initialConfiguration,
-        ...draft,
-        hypervisor: draft?.hypervisor || "wsl2"
-    });
+    const [configuration, setConfiguration] =
+        useState(initialConfiguration);
 
+    const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
 
     function update(field, value) {
@@ -42,79 +39,45 @@ export default function NewDeployment() {
         }));
     }
 
-    function handleSubmit(event) {
+    async function handleSubmit(event) {
         event.preventDefault();
+
         setError("");
-
-        let repository;
-
-        try {
-            repository = new URL(
-                configuration.repository.trim()
-            );
-        } catch {
-            setError("Enter a valid GitHub repository URL.");
-            return;
-        }
-
-        const validPath =
-            /^\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/?$/;
-
-        if (
-            repository.protocol !== "https:" ||
-            repository.hostname !== "github.com" ||
-            repository.username ||
-            repository.password ||
-            repository.port ||
-            repository.search ||
-            repository.hash ||
-            !validPath.test(repository.pathname)
-        ) {
-            setError("Enter an HTTPS GitHub repository URL.");
-            return;
-        }
-
-        if (!configuration.branch.trim()) {
-            setError("Branch name cannot be empty.");
-            return;
-        }
-
-        const deployment = {
-            ...configuration,
-            repository: repository.href,
-            branch: configuration.branch.trim(),
-            port: Number(configuration.port),
-
-            hypervisor: configuration.environment === "private"
-                ? configuration.hypervisor
-                : null,
-
-            status: "draft",
-            createdAt: new Date().toISOString()
-        };
+        setLoading(true);
 
         try {
-            saveDraft(deployment);
+            await createDeployment({
+                ...configuration,
+                repository: configuration.repository.trim(),
+                branch: configuration.branch.trim(),
+                port: Number(configuration.port)
+            });
+
             navigate("/deployments");
-        } catch {
-            setError("Unable to save draft in browser storage.");
+
+        } catch (error) {
+            setError(
+                error.response?.data?.error ||
+                "Unable to trigger deployment."
+            );
+
+        } finally {
+            setLoading(false);
         }
     }
 
     const stages =
         configuration.pipeline === "test-build-deploy"
-            ? ["Clone", "Test", "Build", "Deploy"]
-            : ["Clone", "Build", "Deploy"];
+            ? ["Clone", "Test", "Build", "Deploy", "Verify"]
+            : ["Clone", "Build", "Deploy", "Verify"];
 
     return (
         <div className="page">
+
             <div className="page-heading">
                 <div>
                     <h1>New Deployment</h1>
-                    <p>
-                        Configure an application for deployment
-                        on your hybrid cloud.
-                    </p>
+                    <p>Deploy an application to your cloud.</p>
                 </div>
             </div>
 
@@ -122,6 +85,7 @@ export default function NewDeployment() {
                 className="deployment-form"
                 onSubmit={handleSubmit}
             >
+
                 <section className="panel form-section">
                     <h2>Application Configuration</h2>
 
@@ -131,9 +95,8 @@ export default function NewDeployment() {
                         <input
                             value={configuration.name}
                             placeholder="my-web-app"
-                            pattern="[a-z][a-z0-9-]{0,61}[a-z0-9]|[a-z]"
-                            maxLength={63}
-                            title="Use lowercase letters, numbers and hyphens. Start with a letter."
+                            pattern="[a-z](?:[a-z0-9]|-){0,49}"
+                            maxLength={50}
                             onChange={e =>
                                 update("name", e.target.value)
                             }
@@ -156,6 +119,7 @@ export default function NewDeployment() {
                     </label>
 
                     <div className="two-column-grid">
+
                         <label>
                             Branch
 
@@ -182,72 +146,85 @@ export default function NewDeployment() {
                                 required
                             />
                         </label>
+
                     </div>
+
+                    <label>
+                        Docker Build Context
+
+                        <select
+                            value={configuration.buildContext}
+                            onChange={e =>
+                                update("buildContext", e.target.value)
+                            }
+                        >
+                            <option value=".">
+                                Repository root
+                            </option>
+
+                            <option value="examples/demo-app">
+                                CloudForge demo application
+                            </option>
+                        </select>
+                    </label>
+
+                    <p>
+                        The selected directory must contain
+                        a valid Dockerfile.
+                    </p>
+
                 </section>
 
                 <section className="panel form-section">
                     <h2>Deployment Environment</h2>
 
                     <div className="two-column-grid">
+
                         <button
                             type="button"
-                            className={`option-card ${configuration.environment === "private"
-                                    ? "selected" : ""
-                                }`}
-                            onClick={() =>
-                                update("environment", "private")
-                            }
+                            className="option-card selected"
                         >
                             <Monitor size={30} />
                             <h3>Private Cloud</h3>
-                            <p>Local infrastructure</p>
+                            <p>Local Docker infrastructure</p>
                         </button>
 
                         <button
                             type="button"
-                            className={`option-card ${configuration.environment === "public"
-                                    ? "selected" : ""
-                                }`}
-                            onClick={() =>
-                                update("environment", "public")
-                            }
+                            className="option-card"
+                            disabled
+                            style={{ opacity: 0.5 }}
                         >
                             <Cloud size={30} />
                             <h3>Public Cloud</h3>
-                            <p>AWS EC2</p>
+                            <p>AWS EC2 — Coming soon</p>
                         </button>
+
                     </div>
 
-                    {configuration.environment === "private" ? (
-                        <label>
-                            Virtualization Backend
+                    <label>
+                        Virtualization Backend
 
-                            <select
-                                value={configuration.hypervisor}
-                                onChange={e =>
-                                    update("hypervisor", e.target.value)
-                                }
-                            >
-                                <option value="wsl2">
-                                    WSL 2
-                                </option>
+                        <select
+                            value={configuration.hypervisor}
+                            onChange={e =>
+                                update("hypervisor", e.target.value)
+                            }
+                        >
+                            <option value="wsl2">
+                                WSL 2
+                            </option>
 
-                                <option value="hyperv">
-                                    Hyper-V (planned)
-                                </option>
+                            <option value="hyperv" disabled>
+                                Hyper-V (planned)
+                            </option>
 
-                                <option value="virtualbox">
-                                    VirtualBox (planned)
-                                </option>
-                            </select>
-                        </label>
-                    ) : (
-                        <div className="notice">
-                            Cloud Provider: Amazon Web Services
-                            <br />
-                            Compute Service: EC2
-                        </div>
-                    )}
+                            <option value="virtualbox" disabled>
+                                VirtualBox (planned)
+                            </option>
+                        </select>
+                    </label>
+
                 </section>
 
                 <section className="panel form-section">
@@ -262,12 +239,12 @@ export default function NewDeployment() {
                                 update("pipeline", e.target.value)
                             }
                         >
-                            <option value="test-build-deploy">
-                                Jenkins — Build, Test & Deploy
-                            </option>
-
                             <option value="build-deploy">
                                 Jenkins — Build & Deploy
+                            </option>
+
+                            <option value="test-build-deploy">
+                                Jenkins — Test, Build & Deploy
                             </option>
                         </select>
                     </label>
@@ -278,7 +255,9 @@ export default function NewDeployment() {
                                 className="pipeline-item"
                                 key={stage}
                             >
-                                {index > 0 && <ArrowRight size={18} />}
+                                {index > 0 && (
+                                    <ArrowRight size={18} />
+                                )}
 
                                 <span className="pipeline-stage">
                                     {stage}
@@ -286,12 +265,20 @@ export default function NewDeployment() {
                             </div>
                         ))}
                     </div>
+
+                    {configuration.pipeline ===
+                        "test-build-deploy" && (
+                            <p>
+                                Requires a Dockerfile with a build
+                                stage named test.
+                            </p>
+                        )}
+
                 </section>
 
                 <div className="notice">
-                    This configuration will be saved locally as
-                    a draft. Deployment engines have not been
-                    connected yet.
+                    Only approved, trusted GitHub repositories
+                    can currently be deployed.
                 </div>
 
                 {error && (
@@ -300,10 +287,18 @@ export default function NewDeployment() {
                     </div>
                 )}
 
-                <button className="primary-button" type="submit">
-                    <Save size={18} />
-                    Save Deployment Draft
+                <button
+                    type="submit"
+                    className="primary-button"
+                    disabled={loading}
+                >
+                    <Rocket size={18} />
+
+                    {loading
+                        ? "Triggering Jenkins..."
+                        : "Deploy Application"}
                 </button>
+
             </form>
         </div>
     );

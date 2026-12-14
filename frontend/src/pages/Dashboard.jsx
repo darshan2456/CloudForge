@@ -3,31 +3,44 @@ import { Link, useOutletContext } from "react-router-dom";
 import {
     Rocket,
     Activity,
-    Server,
+    CheckCircle,
     Cloud,
     Plus,
-    Monitor,
-    Package
+    Package,
+    Monitor
 } from "lucide-react";
 
 export default function Dashboard() {
-    const { health, status, draft } = useOutletContext();
+    const {
+        health,
+        status,
+        deployments
+    } = useOutletContext();
+
+    const successful = deployments.filter(
+        deployment => deployment.status === "success"
+    ).length;
+
+    const active = deployments.filter(
+        deployment => ["queued", "running"]
+            .includes(deployment.status)
+    ).length;
 
     const statistics = [
         {
-            label: "Deployment Drafts",
-            value: draft ? 1 : 0,
+            label: "Total Deployments",
+            value: deployments.length,
             icon: Rocket
         },
         {
-            label: "Running Services",
-            value: "—",
-            icon: Activity
+            label: "Successful Builds",
+            value: successful,
+            icon: CheckCircle
         },
         {
-            label: "Connected Clusters",
-            value: "—",
-            icon: Server
+            label: "Active Pipelines",
+            value: active,
+            icon: Activity
         },
         {
             label: "API Status",
@@ -38,6 +51,7 @@ export default function Dashboard() {
 
     return (
         <div className="page">
+
             <div className="page-heading">
                 <div>
                     <h1>Overview</h1>
@@ -57,8 +71,13 @@ export default function Dashboard() {
             </div>
 
             <div className="stats-grid">
+
                 {statistics.map(({ label, value, icon: Icon }) => (
-                    <div className="panel stat-card" key={label}>
+                    <div
+                        className="panel stat-card"
+                        key={label}
+                    >
+
                         <div className="stat-heading">
                             <span>{label}</span>
                             <Icon size={20} />
@@ -69,34 +88,21 @@ export default function Dashboard() {
                         }>
                             {value}
                         </h2>
+
                     </div>
                 ))}
+
             </div>
 
             <section className="panel">
                 <h2>Recent Deployments</h2>
 
-                {draft ? (
-                    <div className="resource-row">
-                        <Rocket size={24} />
+                {deployments.length === 0 ? (
 
-                        <div className="resource-info">
-                            <h3>{draft.name}</h3>
-                            <p>{draft.repository}</p>
-                        </div>
-
-                        <Link to="/deployments" className="tag">
-                            Draft
-                        </Link>
-                    </div>
-                ) : (
                     <div className="empty-state">
                         <Package size={44} />
+
                         <h3>No deployments yet</h3>
-                        <p>
-                            Configure your first application
-                            deployment to get started.
-                        </p>
 
                         <Link
                             to="/deployments/new"
@@ -105,21 +111,45 @@ export default function Dashboard() {
                             Create Deployment
                         </Link>
                     </div>
+
+                ) : (
+
+                    deployments.slice(0, 5).map(deployment => (
+                        <div
+                            className="resource-row"
+                            key={deployment.id}
+                            style={{ marginTop: 22 }}
+                        >
+                            <Rocket size={24} />
+
+                            <div className="resource-info">
+                                <h3>{deployment.name}</h3>
+                                <p>{deployment.repository}</p>
+                            </div>
+
+                            <Link
+                                to="/deployments"
+                                className="tag"
+                            >
+                                {deployment.status}
+                            </Link>
+                        </div>
+                    ))
+
                 )}
             </section>
 
             <h2>Infrastructure</h2>
 
             <div className="two-column-grid">
+
                 <div className="panel resource-row">
                     <Monitor size={30} />
 
                     <div className="resource-info">
                         <h3>Private Cloud</h3>
-                        <p>Local Kubernetes infrastructure</p>
+                        <p>Jenkins and local Docker</p>
                     </div>
-
-                    <span className="tag">Pending</span>
                 </div>
 
                 <div className="panel resource-row">
@@ -127,17 +157,19 @@ export default function Dashboard() {
 
                     <div className="resource-info">
                         <h3>Public Cloud</h3>
-                        <p>AWS EC2 infrastructure</p>
+                        <p>AWS EC2</p>
                     </div>
 
                     <span className="tag">Pending</span>
                 </div>
+
             </div>
 
             <section className="panel">
                 <h2>System Health</h2>
 
                 <div className="health-details">
+
                     <p>
                         Service: {health?.service || "Unavailable"}
                     </p>
@@ -158,8 +190,10 @@ export default function Dashboard() {
                                 : "Unavailable"
                         }
                     </p>
+
                 </div>
             </section>
+
         </div>
     );
 }

@@ -1,38 +1,110 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Outlet } from "react-router-dom";
 
 import Sidebar from "./Sidebar";
 import Header from "./Header";
 import useHealth from "../../hooks/useHealth";
+import api from "../../services/api";
 
-const STORAGE_KEY = "cloudforge-deployment-draft";
-
-function loadDraft() {
-    try {
-        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null;
-    } catch {
-        return null;
-    }
-}
+const terminalStatuses = [
+    "success",
+    "failed",
+    "aborted"
+];
 
 export default function Layout() {
     const { health, status } = useHealth();
 
-    const [draft, setDraft] = useState(loadDraft);
+    const [deployments, setDeployments] = useState([]);
+    const [deploymentError, setDeploymentError] = useState("");
+    const [refreshKey, setRefreshKey] = useState(0);
 
-    function saveDraft(configuration) {
-        localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify(configuration)
+    // Poll deployment status every 3 seconds
+    useEffect(() => {
+        let active = true;
+        let timer;
+
+        const controller = new AbortController();
+
+        async function fetchDeployments() {
+            try {
+                const response = await api.get("/deployments", {
+                    signal: controller.signal
+                });
+
+                const records = response.data;
+
+                const updated = await Promise.all(
+                    records.map(async deployment => {
+                        if (terminalStatuses.includes(deployment.status)) {
+                            return deployment;
+                        }
+
+                        try {
+                            const response = await api.get(
+                                `/deployments/${deployment.id}`,
+                                {
+                                    signal: controller.signal,
+                                    timeout: 30000
+                                }
+                            );
+
+                            return response.data;
+
+                        } catch {
+                            return deployment;
+                        }
+                    })
+                );
+
+                if (active) {
+                    setDeployments(updated);
+                    setDeploymentError("");
+                }
+
+            } catch {
+                if (active) {
+                    setDeploymentError(
+                        "Unable to retrieve deployments."
+                    );
+                }
+
+            } finally {
+                if (active) {
+                    timer = setTimeout(fetchDeployments, 3000);
+                }
+            }
+        }
+
+        fetchDeployments();
+
+        return () => {
+            active = false;
+            clearTimeout(timer);
+            controller.abort();
+        };
+
+    }, [refreshKey]);
+
+
+    // Trigger actual deployment through Express
+    async function createDeployment(configuration) {
+        const response = await api.post(
+            "/deployments",
+            configuration,
+            { timeout: 15000 }
         );
 
-        setDraft(configuration);
+        setDeployments(previous => [
+            response.data,
+            ...previous.filter(d => d.id !== response.data.id)
+        ]);
+
+        setRefreshKey(previous => previous + 1);
+
+        return response.data;
     }
 
-    function deleteDraft() {
-        localStorage.removeItem(STORAGE_KEY);
-        setDraft(null);
-    }
 
     return (
         <div className="app-layout">
@@ -42,12 +114,17 @@ export default function Layout() {
                 <Header status={status} />
 
                 <main className="page-content">
+                    {deploymentError && (
+                        <div className="error-message">
+                            {deploymentError}
+                        </div>
+                    )}
+
                     <Outlet context={{
                         health,
                         status,
-                        draft,
-                        saveDraft,
-                        deleteDraft
+                        deployments,
+                        createDeployment
                     }} />
                 </main>
             </div>

@@ -1,21 +1,98 @@
+import { useState, useEffect } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 
 import {
     Rocket,
     Plus,
-    Pencil,
-    Trash2
+    Terminal,
+    ExternalLink
 } from "lucide-react";
 
+import api from "../services/api";
+
+const statusColors = {
+    queued: "#eab308",
+    running: "#60a5fa",
+    success: "#22c55e",
+    failed: "#ef4444",
+    aborted: "#94a3b8",
+    unknown: "#94a3b8"
+};
+
 export default function Deployments() {
-    const { draft, deleteDraft } = useOutletContext();
+    const { deployments } = useOutletContext();
+
+    const [selectedId, setSelectedId] = useState(null);
+    const [logs, setLogs] = useState("");
+
+    const selected = deployments.find(
+        deployment => deployment.id === selectedId
+    );
+
+    // Fetch Jenkins logs for the selected deployment
+    useEffect(() => {
+        if (!selectedId) return;
+
+        let active = true;
+        let timer;
+
+        const controller = new AbortController();
+
+        async function fetchLogs() {
+            try {
+                const response = await api.get(
+                    `/deployments/${selectedId}/logs`,
+                    {
+                        signal: controller.signal,
+                        timeout: 30000
+                    }
+                );
+
+                if (active) {
+                    setLogs(response.data.logs);
+                }
+
+            } catch {
+                if (active) {
+                    setLogs("Unable to retrieve Jenkins logs.");
+                }
+            } finally {
+                if (
+                    active &&
+                    !["success", "failed", "aborted"]
+                        .includes(selected?.status)
+                ) {
+                    timer = setTimeout(fetchLogs, 3000);
+                }
+            }
+        }
+
+        fetchLogs();
+
+        return () => {
+            active = false;
+            clearTimeout(timer);
+            controller.abort();
+        };
+
+    }, [selectedId, selected?.status]);
+
+
+    function toggleLogs(id) {
+        setLogs("Loading Jenkins logs...");
+        setSelectedId(previous =>
+            previous === id ? null : id
+        );
+    }
+
 
     return (
         <div className="page">
+
             <div className="page-heading">
                 <div>
                     <h1>Deployments</h1>
-                    <p>Manage your application deployments.</p>
+                    <p>Monitor your application deployments.</p>
                 </div>
 
                 <Link
@@ -27,83 +104,142 @@ export default function Deployments() {
                 </Link>
             </div>
 
-            {!draft ? (
+            {deployments.length === 0 && (
                 <section className="panel empty-state">
                     <Rocket size={48} />
-                    <h3>No deployments configured</h3>
-                    <p>Create your first deployment draft.</p>
+                    <h3>No deployments yet</h3>
+                    <p>Deploy your first application.</p>
                 </section>
-            ) : (
-                <section className="panel">
+            )}
+
+            {deployments.map(deployment => (
+                <section
+                    className="panel"
+                    key={deployment.id}
+                >
+
                     <div className="page-heading">
+
                         <div>
-                            <h2>{draft.name}</h2>
-                            <p>{draft.repository}</p>
+                            <h2>{deployment.name}</h2>
+                            <p>{deployment.repository}</p>
                         </div>
 
-                        <span className="tag">Draft</span>
+                        <span
+                            className="tag"
+                            style={{
+                                color: statusColors[deployment.status],
+                                textTransform: "uppercase"
+                            }}
+                        >
+                            {deployment.status}
+                        </span>
+
                     </div>
 
                     <div className="details-grid">
+
                         <div>
                             <span>Branch</span>
-                            <strong>{draft.branch}</strong>
+                            <strong>{deployment.branch}</strong>
                         </div>
 
                         <div>
                             <span>Environment</span>
-                            <strong>{draft.environment}</strong>
-                        </div>
-
-                        <div>
-                            <span>Infrastructure</span>
-                            <strong>
-                                {draft.hypervisor || "AWS EC2"}
-                            </strong>
+                            <strong>{deployment.environment}</strong>
                         </div>
 
                         <div>
                             <span>Pipeline</span>
-                            <strong>{draft.pipeline}</strong>
+                            <strong>{deployment.pipeline}</strong>
+                        </div>
+
+                        <div>
+                            <span>Jenkins Build</span>
+
+                            <strong>
+                                {deployment.buildNumber
+                                    ? `#${deployment.buildNumber}`
+                                    : "Waiting in queue"}
+                            </strong>
                         </div>
 
                         <div>
                             <span>Container Port</span>
-                            <strong>{draft.port}</strong>
+                            <strong>{deployment.port}</strong>
                         </div>
 
                         <div>
                             <span>Created</span>
+
                             <strong>
-                                {new Date(draft.createdAt)
+                                {new Date(deployment.createdAt)
                                     .toLocaleString()}
                             </strong>
                         </div>
+
                     </div>
 
                     <div className="button-group">
-                        <Link
-                            to="/deployments/new"
-                            className="secondary-button"
-                        >
-                            <Pencil size={16} />
-                            Edit
-                        </Link>
 
                         <button
-                            className="danger-button"
-                            onClick={() => {
-                                if (window.confirm("Delete this draft?")) {
-                                    deleteDraft();
-                                }
+                            className="secondary-button"
+                            onClick={() =>
+                                toggleLogs(deployment.id)
+                            }
+                        >
+                            <Terminal size={16} />
+
+                            {selectedId === deployment.id
+                                ? "Hide Logs"
+                                : "View Logs"}
+                        </button>
+
+                        {deployment.status === "success" &&
+                            deployment.url && (
+
+                                <a
+                                    className="primary-button"
+                                    href={deployment.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                >
+                                    <ExternalLink size={16} />
+                                    Open Application
+                                </a>
+
+                            )}
+
+                    </div>
+
+                    {deployment.url && (
+                        <p style={{ marginTop: 16 }}>
+                            URL: {deployment.url}
+                        </p>
+                    )}
+
+                    {selectedId === deployment.id && (
+                        <pre
+                            style={{
+                                background: "#090d14",
+                                color: "#a7f3d0",
+                                padding: 18,
+                                borderRadius: 8,
+                                marginTop: 20,
+                                maxHeight: 400,
+                                overflow: "auto",
+                                fontSize: 12,
+                                lineHeight: 1.6,
+                                border: "1px solid #252e3d"
                             }}
                         >
-                            <Trash2 size={16} />
-                            Delete
-                        </button>
-                    </div>
+                            {logs || "Waiting for output..."}
+                        </pre>
+                    )}
+
                 </section>
-            )}
+            ))}
+
         </div>
     );
 }

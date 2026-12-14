@@ -4,21 +4,18 @@ import helmet from "helmet";
 import morgan from "morgan";
 
 import healthRoutes from "./routes/health.routes.js";
+import deploymentRoutes from "./routes/deployment.routes.js";
 
 const app = express();
 
-// Security middleware
 app.use(helmet());
 
-// Cross-origin communication
 app.use(cors({
     origin: process.env.FRONTEND_URL || "http://localhost:5173"
 }));
 
-// Request parsing
 app.use(express.json());
 
-// Request logging
 app.use(morgan("dev"));
 
 // Root endpoint
@@ -32,6 +29,7 @@ app.get("/", (req, res) => {
 
 // API routes
 app.use("/api/health", healthRoutes);
+app.use("/api/deployments", deploymentRoutes);
 
 // Handle unknown endpoints
 app.use((req, res) => {
