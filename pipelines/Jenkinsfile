@@ -6,29 +6,103 @@ pipeline {
     options {
         skipDefaultCheckout()
         disableConcurrentBuilds()
+        timeout(time: 15, unit: 'MINUTES')
     }
 
-    environment {
-        IMAGE_NAME = "cloudforge-demo:${BUILD_NUMBER}"
-        CONTAINER_NAME = 'cloudforge-demo'
+    parameters {
+        string(
+            name: 'REPOSITORY',
+            defaultValue: 'https://github.com/darshan2456/hybrid_deployment_service.git',
+            description: 'GitHub repository URL'
+        )
+
+        string(
+            name: 'BRANCH',
+            defaultValue: 'main',
+            description: 'Git branch'
+        )
+
+        string(
+            name: 'APP_NAME',
+            defaultValue: 'demo',
+            description: 'Application name'
+        )
+
+        string(
+            name: 'CONTAINER_PORT',
+            defaultValue: '80',
+            description: 'Port exposed by the application'
+        )
+
+        choice(
+            name: 'BUILD_CONTEXT',
+            choices: ['examples/demo-app', '.'],
+            description: 'Directory containing the Dockerfile'
+        )
+
+        choice(
+            name: 'PIPELINE_TYPE',
+            choices: ['build-deploy', 'test-build-deploy'],
+            description: 'CI/CD pipeline configuration'
+        )
     }
 
     stages {
+        stage('Validate') {
+            steps {
+                script {
+                    if (!(params.REPOSITORY ==~ /https:\/\/github\.com\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+\/?/)) {
+                        error('Invalid GitHub repository URL')
+                    }
+
+                    if (!(params.APP_NAME ==~ /[a-z][a-z0-9-]{0,49}/)) {
+                        error('Invalid application name')
+                    }
+
+                    if (!(params.CONTAINER_PORT ==~ /[0-9]{1,5}/)) {
+                        error('Invalid container port')
+                    }
+
+                    int port = params.CONTAINER_PORT.toInteger()
+
+                    if (port < 1 || port > 65535) {
+                        error('Container port out of range')
+                    }
+
+                    env.IMAGE_NAME = "cloudforge-app-${params.APP_NAME}:${env.BUILD_NUMBER}"
+                    env.CONTAINER_NAME = "cloudforge-app-${params.APP_NAME}"
+                    env.APP_PORT = port.toString()
+                    env.CONTEXT_DIR = params.BUILD_CONTEXT
+                }
+
+                sh 'git check-ref-format --branch "$BRANCH"'
+            }
+        }
+
         stage('Clone') {
             steps {
-                checkout scm
+                deleteDir()
+
+                git branch: params.BRANCH,
+                    url: params.REPOSITORY
+            }
+        }
+
+        stage('Test') {
+            when {
+                expression {
+                    params.PIPELINE_TYPE == 'test-build-deploy'
+                }
+            }
+
+            steps {
+                sh 'docker build --target test "$CONTEXT_DIR"'
             }
         }
 
         stage('Build') {
             steps {
-                sh 'docker build -t "$IMAGE_NAME" examples/demo-app'
-            }
-        }
-
-        stage('Test') {
-            steps {
-                sh 'docker run --rm "$IMAGE_NAME" nginx -t'
+                sh 'docker build -t "$IMAGE_NAME" "$CONTEXT_DIR"'
             }
         }
 
@@ -36,12 +110,20 @@ pipeline {
             steps {
                 sh '''
                     if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
+                        managed=$(docker inspect --format '{{ index .Config.Labels "cloudforge.managed" }}' "$CONTAINER_NAME")
+
+                        if [ "$managed" != "true" ]; then
+                            echo "Container is not managed by CloudForge"
+                            exit 1
+                        fi
+
                         docker rm -f "$CONTAINER_NAME"
                     fi
 
                     docker run -d \
                         --name "$CONTAINER_NAME" \
-                        -p 127.0.0.1:8082:80 \
+                        --label cloudforge.managed=true \
+                        -p "127.0.0.1::$APP_PORT" \
                         "$IMAGE_NAME"
                 '''
             }
@@ -51,23 +133,28 @@ pipeline {
             steps {
                 retry(5) {
                     sleep 2
+
                     sh '''
-                        docker exec "$CONTAINER_NAME" \
-                            wget -qO- http://127.0.0.1/ |
-                            grep -F "Successfully deployed"
+                        docker run --rm \
+                            --network "container:$CONTAINER_NAME" \
+                            curlimages/curl:latest \
+                            -fsS --max-time 5 \
+                            "http://127.0.0.1:$APP_PORT/" 
                     '''
                 }
+
+                sh 'docker port "$CONTAINER_NAME" "$APP_PORT/tcp"'
             }
         }
     }
 
     post {
         success {
-            echo 'Deployment successful: http://localhost:8082'
+            echo 'Application deployed successfully.'
         }
 
         failure {
-            echo 'Deployment failed. Check the console output.'
+            echo 'Deployment failed. Check pipeline logs.'
         }
     }
 }
