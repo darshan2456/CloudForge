@@ -37,7 +37,7 @@ pipeline {
         choice(
             name: 'BUILD_CONTEXT',
             choices: ['examples/demo-app', '.'],
-            description: 'Directory containing the Dockerfile'
+            description: 'Directory containing application source'
         )
 
         choice(
@@ -88,6 +88,70 @@ pipeline {
             }
         }
 
+        stage('Prepare') {
+            steps {
+                script {
+                    dir(params.BUILD_CONTEXT) {
+
+                        if (fileExists('Dockerfile')) {
+                            echo 'Existing Dockerfile found.'
+                            echo 'Using repository Dockerfile.'
+
+                        } else {
+                            echo 'Dockerfile not found.'
+
+                            if (!fileExists('package.json')) {
+                                error('Automatic Dockerfile generation requires package.json')
+                            }
+
+                            if (params.PIPELINE_TYPE == 'test-build-deploy') {
+                                error('Generated Dockerfiles currently support only Build & Deploy')
+                            }
+
+                            echo 'Generating default Node.js Dockerfile...'
+
+                            writeFile file: 'Dockerfile', text: '''
+FROM node:24-bookworm-slim
+
+WORKDIR /app
+
+COPY package*.json ./
+
+RUN if [ -f package-lock.json ]; then npm ci --omit=dev; else npm install --omit=dev; fi
+
+COPY --chown=node:node . .
+
+RUN node -e 'const fs = require("node:fs"); const p = require("./package.json"); if (!p.scripts?.start) { p.scripts = {...p.scripts, start: "node ."}; fs.writeFileSync("package.json", JSON.stringify(p)); }'
+
+ENV NODE_ENV=production
+
+USER node
+
+CMD ["npm", "start"]
+'''
+
+                            def existingIgnore = fileExists('.dockerignore')
+                                ? readFile('.dockerignore')
+                                : ''
+
+                            writeFile file: '.dockerignore', text: existingIgnore + '''
+node_modules
+.git
+.env
+.env.*
+.npmrc
+*.pem
+*.key
+*.log
+'''
+
+                            echo 'Dockerfile generated successfully.'
+                        }
+                    }
+                }
+            }
+        }
+
         stage('Test') {
             when {
                 expression {
@@ -123,6 +187,7 @@ pipeline {
                     docker run -d \
                         --name "$CONTAINER_NAME" \
                         --label cloudforge.managed=true \
+                        -e "PORT=$APP_PORT" \
                         -p "127.0.0.1::$APP_PORT" \
                         "$IMAGE_NAME"
                 '''
@@ -139,7 +204,7 @@ pipeline {
                             --network "container:$CONTAINER_NAME" \
                             curlimages/curl:latest \
                             -fsS --max-time 5 \
-                            "http://127.0.0.1:$APP_PORT/" 
+                            "http://127.0.0.1:$APP_PORT/"
                     '''
                 }
 
