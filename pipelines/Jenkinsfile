@@ -1,0 +1,73 @@
+pipeline {
+    agent {
+        label 'docker'
+    }
+
+    options {
+        skipDefaultCheckout()
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        IMAGE_NAME = "cloudforge-demo:${BUILD_NUMBER}"
+        CONTAINER_NAME = 'cloudforge-demo'
+    }
+
+    stages {
+        stage('Clone') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Build') {
+            steps {
+                sh 'docker build -t "$IMAGE_NAME" examples/demo-app'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                sh 'docker run --rm "$IMAGE_NAME" nginx -t'
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                sh '''
+                    if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
+                        docker rm -f "$CONTAINER_NAME"
+                    fi
+
+                    docker run -d \
+                        --name "$CONTAINER_NAME" \
+                        -p 127.0.0.1:8082:80 \
+                        "$IMAGE_NAME"
+                '''
+            }
+        }
+
+        stage('Verify') {
+            steps {
+                retry(5) {
+                    sleep 2
+                    sh '''
+                        docker exec "$CONTAINER_NAME" \
+                            wget -qO- http://127.0.0.1/ |
+                            grep -F "Successfully deployed"
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Deployment successful: http://localhost:8082'
+        }
+
+        failure {
+            echo 'Deployment failed. Check the console output.'
+        }
+    }
+}
