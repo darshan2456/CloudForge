@@ -9,6 +9,10 @@ pipeline {
         timeout(time: 15, unit: 'MINUTES')
     }
 
+    environment {
+        AZURE_HOST = '104.211.225.25'
+    }
+
     parameters {
         string(
             name: 'REPOSITORY',
@@ -38,6 +42,12 @@ pipeline {
             name: 'BUILD_CONTEXT',
             choices: ['examples/demo-app', '.'],
             description: 'Directory containing application source'
+        )
+
+        choice(
+            name: 'DEPLOYMENT_TARGET',
+            choices: ['private', 'public'],
+            description: 'Deployment infrastructure'
         )
 
         choice(
@@ -171,6 +181,7 @@ node_modules
         }
 
         stage('Deploy') {
+            when { expression { params.DEPLOYMENT_TARGET == 'private' } }
             steps {
                 sh '''
                     if docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
@@ -195,6 +206,7 @@ node_modules
         }
 
         stage('Verify') {
+            when { expression { params.DEPLOYMENT_TARGET == 'private' } }
             steps {
                 retry(5) {
                     sleep 2
@@ -209,6 +221,73 @@ node_modules
                 }
 
                 sh 'docker port "$CONTAINER_NAME" "$APP_PORT/tcp"'
+            }
+        }
+
+        stage('Deploy to Azure') {
+            when { expression { params.DEPLOYMENT_TARGET == 'public' } }
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'azure-ssh-key', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER'),
+                    file(credentialsId: 'azure-known-hosts', variable: 'KNOWN_HOSTS')
+                ]) {
+                    sh '''#!/bin/bash
+set -euo pipefail
+remote() {
+    ssh -i "$SSH_KEY" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=15 "$SSH_USER@$AZURE_HOST" "$@"
+}
+
+docker save "$IMAGE_NAME" | remote 'docker load'
+
+remote "sh -s -- '$CONTAINER_NAME' '$APP_PORT' '$IMAGE_NAME'" <<'REMOTE'
+set -eu
+name=$1
+app_port=$2
+image=$3
+
+if docker container inspect "$name" >/dev/null 2>&1; then
+    managed=$(docker inspect --format '{{ index .Config.Labels "cloudforge.managed" }}' "$name")
+    if [ "$managed" != true ]; then
+        echo 'Container is not managed by CloudForge'
+        exit 1
+    fi
+    docker rm -f "$name"
+fi
+
+docker run -d --name "$name" --label cloudforge.managed=true --restart unless-stopped -e "PORT=$app_port" -p "0.0.0.0::$app_port" "$image"
+REMOTE
+'''
+                }
+            }
+        }
+
+        stage('Verify Azure') {
+            when { expression { params.DEPLOYMENT_TARGET == 'public' } }
+            steps {
+                withCredentials([
+                    sshUserPrivateKey(credentialsId: 'azure-ssh-key', keyFileVariable: 'SSH_KEY', usernameVariable: 'SSH_USER'),
+                    file(credentialsId: 'azure-known-hosts', variable: 'KNOWN_HOSTS')
+                ]) {
+                    retry(5) {
+                        sleep 2
+                        sh '''#!/bin/bash
+set -euo pipefail
+ssh -i "$SSH_KEY" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KNOWN_HOSTS" -o ConnectTimeout=15 "$SSH_USER@$AZURE_HOST" "sh -s -- '$CONTAINER_NAME' '$APP_PORT' '$AZURE_HOST'" <<'REMOTE'
+set -eu
+name=$1
+app_port=$2
+public_ip=$3
+mapping=$(docker port "$name" "$app_port/tcp")
+host_port=${mapping##*:}
+case "$host_port" in
+    ''|*[!0-9]*) echo 'Invalid published port'; exit 1 ;;
+esac
+curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$host_port/"
+echo "AZURE_DEPLOYMENT_URL=http://$public_ip:$host_port"
+REMOTE
+'''
+                    }
+                }
             }
         }
     }
