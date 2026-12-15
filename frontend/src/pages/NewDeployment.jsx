@@ -308,8 +308,9 @@ export default function NewDeployment() {
                 </section>
 
                 <div className="notice">
-                    Only approved, trusted GitHub repositories
-                    can currently be deployed.
+                    Deploy a public GitHub repository containing
+                    a supported application. Only deploy code
+                    that you trust.
                 </div>
 
                 {error && (

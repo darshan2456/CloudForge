@@ -71,18 +71,6 @@ function validateDeployment(body) {
         return "Invalid GitHub repository URL";
     }
 
-    const allowedRepositories = (
-        process.env.ALLOWED_REPOSITORIES || ""
-    )
-        .split(",")
-        .map(normalizeRepository)
-        .filter(Boolean)
-        .map(url => url.toLowerCase());
-
-    if (!allowedRepositories.includes(normalized.toLowerCase())) {
-        return "Repository is not approved for deployment";
-    }
-
     if (typeof branch !== "string" ||
         !/^[a-zA-Z0-9][a-zA-Z0-9_./-]{0,127}$/.test(branch)) {
         return "Invalid branch name";
