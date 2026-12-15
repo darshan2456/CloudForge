@@ -1,3 +1,4 @@
+
 import { Link, useOutletContext } from "react-router-dom";
 
 import {
@@ -157,10 +158,10 @@ export default function Dashboard() {
 
                     <div className="resource-info">
                         <h3>Public Cloud</h3>
-                        <p>AWS EC2</p>
+                        <p>Microsoft Azure Ubuntu VM</p>
                     </div>
 
-                    <span className="tag">Pending</span>
+                    <span className="tag">Configured</span>
                 </div>
 
             </div>

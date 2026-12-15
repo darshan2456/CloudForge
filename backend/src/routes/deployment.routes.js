@@ -1,3 +1,4 @@
+
 import { Router } from "express";
 import { randomUUID } from "node:crypto";
 
@@ -56,7 +57,7 @@ function validateDeployment(body) {
         pipeline = "build-deploy",
         buildContext = ".",
         environment = "private",
-        hypervisor = "wsl2"
+        hypervisor = environment === "public" ? "azure" : "wsl2"
     } = body;
 
     if (typeof name !== "string" ||
@@ -104,12 +105,15 @@ function validateDeployment(body) {
         return "Invalid build context";
     }
 
-    if (environment !== "private") {
-        return "Public cloud deployment is not implemented yet";
+    if (!["private", "public"].includes(environment)) {
+        return "Invalid deployment environment";
     }
 
-    if (hypervisor !== "wsl2") {
-        return "Selected virtualization backend is not supported yet";
+    const expectedHypervisor =
+        environment === "public" ? "azure" : "wsl2";
+
+    if (hypervisor !== expectedHypervisor) {
+        return "Selected infrastructure does not match deployment environment";
     }
 
     return null;
@@ -122,7 +126,6 @@ async function refreshDeployment(deployment) {
         return deployment;
     }
 
-    // Jenkins has accepted the request but may not have started it
     if (deployment.buildNumber === null) {
         const queueItem = await getQueueItem(deployment.queueId);
 
@@ -134,7 +137,6 @@ async function refreshDeployment(deployment) {
         deployment.buildNumber =
             queueItem?.executable?.number ?? null;
 
-        // Jenkins eventually removes completed queue entries
         if (!queueItem) {
             deployment.buildNumber =
                 await findBuildByQueueId(deployment.queueId);
@@ -146,27 +148,49 @@ async function refreshDeployment(deployment) {
         }
     }
 
-    // Jenkins has assigned a build number
     const build = await getBuildStatus(deployment.buildNumber);
 
     if (build.building || !build.result) {
         deployment.status = "running";
 
     } else if (build.result === "SUCCESS") {
-        // Extract the published port from the pipeline output
         const logs = await getBuildLogs(deployment.buildNumber);
 
-        const ports = [
-            ...logs.matchAll(/^127\.0\.0\.1:(\d+)\r?$/gm)
-        ];
+        const isPublic = deployment.environment === "public";
 
-        const hostPort = Number(ports.at(-1)?.[1]);
+        const azureHost =
+            process.env.AZURE_HOST || "104.211.225.25";
 
-        if (hostPort >= 1 && hostPort <= 65535) {
-            deployment.url = `http://localhost:${hostPort}`;
+        const ports = isPublic
+            ? [...logs.matchAll(
+                /^AZURE_DEPLOYMENT_URL=http:\/\/([0-9.]+):(\d+)\r?$/gm
+            )]
+            : [...logs.matchAll(
+                /^127\.0\.0\.1:(\d+)\r?$/gm
+            )];
+
+        const match = ports.at(-1);
+
+        const hostPort = Number(
+            match?.[isPublic ? 2 : 1]
+        );
+
+        if (
+            hostPort >= 1 &&
+            hostPort <= 65535 &&
+            (!isPublic || match[1] === azureHost)
+        ) {
+            deployment.url =
+                `http://${isPublic ? azureHost : "localhost"}:${hostPort}`;
+
+            deployment.status = "success";
+
+        } else {
+            deployment.status = "failed";
+
+            deployment.error =
+                "Jenkins succeeded but no valid deployment URL was returned";
         }
-
-        deployment.status = "success";
 
     } else if (build.result === "ABORTED") {
         deployment.status = "aborted";
@@ -183,7 +207,6 @@ async function refreshDeployment(deployment) {
 
 
 // POST /api/deployments
-// Create a deployment and trigger Jenkins
 router.post("/", async (req, res) => {
     const body = req.body || {};
 
@@ -204,8 +227,10 @@ router.post("/", async (req, res) => {
         pipeline: body.pipeline ?? "build-deploy",
         buildContext: body.buildContext ?? ".",
 
-        environment: "private",
-        hypervisor: "wsl2",
+        environment: body.environment ?? "private",
+
+        hypervisor: body.hypervisor ??
+            (body.environment === "public" ? "azure" : "wsl2"),
 
         queueId: null,
         buildNumber: null,
@@ -237,7 +262,6 @@ router.post("/", async (req, res) => {
 
 
 // GET /api/deployments
-// Return all deployment records
 router.get("/", (req, res) => {
     res.json(
         Array.from(deployments.values()).reverse()
@@ -246,7 +270,6 @@ router.get("/", (req, res) => {
 
 
 // GET /api/deployments/:id
-// Retrieve and refresh a particular deployment
 router.get("/:id", async (req, res) => {
     const deployment = deployments.get(req.params.id);
 
@@ -271,7 +294,6 @@ router.get("/:id", async (req, res) => {
 
 
 // GET /api/deployments/:id/logs
-// Retrieve the Jenkins console output
 router.get("/:id/logs", async (req, res) => {
     const deployment = deployments.get(req.params.id);
 

@@ -1,3 +1,4 @@
+
 function getConfig() {
     const {
         JENKINS_URL,
@@ -61,7 +62,8 @@ export async function triggerBuild(deployment) {
         APP_NAME: deployment.name,
         CONTAINER_PORT: String(deployment.port),
         BUILD_CONTEXT: deployment.buildContext,
-        PIPELINE_TYPE: deployment.pipeline
+        PIPELINE_TYPE: deployment.pipeline,
+        DEPLOYMENT_TARGET: deployment.environment
     });
 
     const response = await request(

@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 
@@ -80,6 +81,7 @@ export default function Deployments() {
 
     function toggleLogs(id) {
         setLogs("Loading Jenkins logs...");
+
         setSelectedId(previous =>
             previous === id ? null : id
         );
@@ -146,7 +148,9 @@ export default function Deployments() {
 
                         <div>
                             <span>Environment</span>
-                            <strong>{deployment.environment}</strong>
+                            <strong>
+                                {deployment.environment}
+                            </strong>
                         </div>
 
                         <div>
@@ -211,6 +215,23 @@ export default function Deployments() {
                             )}
 
                     </div>
+
+                    {deployment.error && (
+                        <p
+                            className="error-message"
+                            role="alert"
+                        >
+                            {deployment.error}
+                        </p>
+                    )}
+
+                    {deployment.environment === "public" &&
+                        deployment.url && (
+                            <p>
+                                External access depends on the
+                                Azure firewall rule for this port.
+                            </p>
+                        )}
 
                     {deployment.url && (
                         <p style={{ marginTop: 16 }}>

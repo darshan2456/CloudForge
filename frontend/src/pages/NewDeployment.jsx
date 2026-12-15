@@ -1,4 +1,6 @@
+
 import { useState } from "react";
+
 import {
     useNavigate,
     useOutletContext
@@ -36,6 +38,16 @@ export default function NewDeployment() {
         setConfiguration(previous => ({
             ...previous,
             [field]: value
+        }));
+    }
+
+    function selectEnvironment(environment) {
+        setConfiguration(previous => ({
+            ...previous,
+            environment,
+            hypervisor: environment === "public"
+                ? "azure"
+                : "wsl2"
         }));
     }
 
@@ -169,8 +181,8 @@ export default function NewDeployment() {
                     </label>
 
                     <p>
-                        The selected directory must contain
-                        a valid Dockerfile.
+                        Use an existing Dockerfile or a
+                        supported Node.js application.
                     </p>
 
                 </section>
@@ -182,7 +194,16 @@ export default function NewDeployment() {
 
                         <button
                             type="button"
-                            className="option-card selected"
+                            className={`option-card ${configuration.environment === "private"
+                                    ? "selected"
+                                    : ""
+                                }`}
+                            aria-pressed={
+                                configuration.environment === "private"
+                            }
+                            onClick={() =>
+                                selectEnvironment("private")
+                            }
                         >
                             <Monitor size={30} />
                             <h3>Private Cloud</h3>
@@ -191,39 +212,49 @@ export default function NewDeployment() {
 
                         <button
                             type="button"
-                            className="option-card"
-                            disabled
-                            style={{ opacity: 0.5 }}
+                            className={`option-card ${configuration.environment === "public"
+                                    ? "selected"
+                                    : ""
+                                }`}
+                            aria-pressed={
+                                configuration.environment === "public"
+                            }
+                            onClick={() =>
+                                selectEnvironment("public")
+                            }
                         >
                             <Cloud size={30} />
                             <h3>Public Cloud</h3>
-                            <p>AWS EC2 — Coming soon</p>
+                            <p>Microsoft Azure Ubuntu VM</p>
                         </button>
 
                     </div>
 
                     <label>
-                        Virtualization Backend
+                        Infrastructure Target
 
                         <select
                             value={configuration.hypervisor}
-                            onChange={e =>
-                                update("hypervisor", e.target.value)
-                            }
+                            disabled
                         >
-                            <option value="wsl2">
-                                WSL 2
-                            </option>
-
-                            <option value="hyperv" disabled>
-                                Hyper-V (planned)
-                            </option>
-
-                            <option value="virtualbox" disabled>
-                                VirtualBox (planned)
-                            </option>
+                            {configuration.environment === "public" ? (
+                                <option value="azure">
+                                    Azure Ubuntu VM
+                                </option>
+                            ) : (
+                                <option value="wsl2">
+                                    WSL 2 / Docker Desktop
+                                </option>
+                            )}
                         </select>
                     </label>
+
+                    {configuration.environment === "public" && (
+                        <p>
+                            Public access requires an Azure inbound
+                            firewall rule for the allocated host port.
+                        </p>
+                    )}
 
                 </section>
 
