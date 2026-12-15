@@ -1,4 +1,5 @@
-import { UserCircle, Globe } from "lucide-react";
+
+import { Globe } from "lucide-react";
 
 export default function Header({ status }) {
     return (
@@ -22,8 +23,6 @@ export default function Header({ status }) {
                                     : "API Offline"}
                     </span>
                 </div>
-
-                <UserCircle size={26} />
             </div>
         </header>
     );

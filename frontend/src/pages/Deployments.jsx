@@ -225,14 +225,6 @@ export default function Deployments() {
                         </p>
                     )}
 
-                    {deployment.environment === "public" &&
-                        deployment.url && (
-                            <p>
-                                External access depends on the
-                                Azure firewall rule for this port.
-                            </p>
-                        )}
-
                     {deployment.url && (
                         <p style={{ marginTop: 16 }}>
                             URL: {deployment.url}

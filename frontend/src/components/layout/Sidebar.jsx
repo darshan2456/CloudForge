@@ -1,3 +1,4 @@
+
 import { NavLink } from "react-router-dom";
 
 import {
@@ -6,8 +7,6 @@ import {
     Rocket,
     Server,
     Workflow,
-    Shield,
-    Settings,
     Plus
 } from "lucide-react";
 
@@ -15,9 +14,7 @@ const navigation = [
     { name: "Overview", path: "/", icon: LayoutDashboard },
     { name: "Deployments", path: "/deployments", icon: Rocket },
     { name: "Infrastructure", path: "/infrastructure", icon: Server },
-    { name: "Pipelines", path: "/pipelines", icon: Workflow },
-    { name: "Security", path: "/security", icon: Shield },
-    { name: "Settings", path: "/settings", icon: Settings }
+    { name: "Pipelines", path: "/pipelines", icon: Workflow }
 ];
 
 export default function Sidebar() {
@@ -32,12 +29,17 @@ export default function Sidebar() {
                 </div>
             </div>
 
-            <NavLink to="/deployments/new" className="primary-button">
+            <NavLink
+                to="/deployments/new"
+                className="primary-button"
+            >
                 <Plus size={18} />
                 New Deployment
             </NavLink>
 
-            <span className="navigation-label">WORKSPACE</span>
+            <span className="navigation-label">
+                WORKSPACE
+            </span>
 
             <nav className="navigation">
                 {navigation.map(({ name, path, icon: Icon }) => (

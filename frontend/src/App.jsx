@@ -1,3 +1,4 @@
+
 import {
   Routes,
   Route,
@@ -11,8 +12,6 @@ import NewDeployment from "./pages/NewDeployment";
 import Deployments from "./pages/Deployments";
 import Infrastructure from "./pages/Infrastructure";
 import Pipelines from "./pages/Pipelines";
-import Security from "./pages/Security";
-import Settings from "./pages/Settings";
 
 export default function App() {
   return (
@@ -38,16 +37,6 @@ export default function App() {
         <Route
           path="pipelines"
           element={<Pipelines />}
-        />
-
-        <Route
-          path="security"
-          element={<Security />}
-        />
-
-        <Route
-          path="settings"
-          element={<Settings />}
         />
 
         <Route
